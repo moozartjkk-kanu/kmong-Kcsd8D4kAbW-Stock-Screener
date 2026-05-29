@@ -10,7 +10,7 @@ Phase 1 (최초 or 탐색 조건 변경 후)
      - 캐시(15분 TTL) 있는 종목은 즉시 처리 (TR 호출 없음)
   ③ 상위 N종목 목록을 top_codes_cache.json 에 저장
 
-Phase 2 (2시간 자동 갱신)
+Phase 2 (수동 재스캔)
   ① 저장된 상위 N종목만 일봉 갱신
   ② 조건 평가 → 결과 발행
 ─────────────────────────────────────────────────────────────────
@@ -30,7 +30,7 @@ from technical_analysis import TechnicalAnalysis
 # ── 상수 ─────────────────────────────────────────────────────────────────────
 _SCREEN_BASE       = 3000              # 실시간 등록 화면번호 시작
 _MAX_PER_SCREEN    = 100               # 화면당 최대 등록 종목
-_CANDLE_COUNT      = 70                # 일봉 요청 개수 (RSI14 + MA60 여유)
+_CANDLE_COUNT      = 600               # 일봉 요청 개수 (EMA 448 계산을 위해 충분한 여유 확보)
 _CANDLE_TTL        = 900               # 메모리 캐시 유효 시간 (초, 15분)
 _CANDLE_FILE_TTL   = 86400             # 파일 캐시 유효 시간 (초, 24시간)
 _INVESTOR_TTL      = 900               # 수급 메모리 캐시 유효 시간 (초, 15분)
@@ -124,8 +124,15 @@ def _save_investor_cache_to_file(top_codes: list):
 
 # ── 조건 지문 (fingerprint) ────────────────────────────────────────────────────
 def _get_fingerprint(conditions: dict) -> str:
-    """랭킹에 영향을 주는 조건(시장·종목수)으로 지문 생성."""
-    return f"{conditions.get('market', 'both')}_{conditions.get('top_n', 300)}"
+    """랭킹에 영향을 주는 조건(시장·종목수)으로 지문 생성.
+
+    EMA 하한밴드 모드에서는 top_n 대신 'emaband' 태그를 사용하여
+    일반 top-N 캐시와 충돌하지 않도록 구분한다.
+    """
+    market = conditions.get("market", "both")
+    if conditions.get("ema_band_enabled"):
+        return f"{market}_emaband"
+    return f"{market}_{conditions.get('top_n', 300)}"
 
 
 # ── 상위 종목 캐시 I/O ─────────────────────────────────────────────────────────
@@ -179,6 +186,9 @@ def _make_row(code: str, name: str, price: int, ev: dict) -> dict:
         "ref_candle_found":     ev.get("ref_candle_found", False),
         "close_above_prev_ok":  ev.get("close_above_prev_ok", False),
         "near_high_support_ok": ev.get("near_high_support_ok", False),
+        "ema_band":             ev.get("ema_band"),
+        "ema_val":              ev.get("ema_val"),
+        "ema_band_ok":          ev.get("ema_band_ok", False),
     }
 
 
@@ -204,7 +214,6 @@ class Scanner:
     done_cb()          스캔 완료(평가 직후)
     """
 
-    AUTO_REFRESH_MS  = 2 * 60 * 60 * 1000  # 2시간
     _file_cache_loaded = False            # 클래스 레벨 플래그 (프로세스 내 1회)
 
     def __init__(self, kiwoom, config,
@@ -221,7 +230,6 @@ class Scanner:
         self._cancelled    = False
         self._phase        = "idle"   # "phase1" | "phase2" | "phase3" | "idle"
         self._scan_started_at = None
-        self._next_refresh_at = None
 
         self._top_codes: list  = []
         self._avg_volumes: dict = {}
@@ -240,9 +248,6 @@ class Scanner:
         self._investor_total = 0
         self._investor_done  = 0
 
-        self._refresh_timer = QTimer()
-        self._refresh_timer.timeout.connect(self._on_auto_refresh)
-
         self._rt_eval_timer = QTimer()
         self._rt_eval_timer.setSingleShot(True)
         self._rt_eval_timer.timeout.connect(self._reevaluate_realtime)
@@ -260,51 +265,14 @@ class Scanner:
     def start(self):
         """자동탐색 시작.
 
-        조건 지문(시장+종목수) 비교 결과:
-          - 지문 일치 + 저장된 top_codes 존재 → Phase2 (상위 N만 갱신)
-          - 지문 불일치 or 캐시 없음           → Phase1 (거래량 상위 수집 + 재스캔)
-        """
-        if self._is_running:
-            return
-        self._is_running = True
-        self._cancelled  = False
-
-        conditions   = self.config.get_scan()
-        fp_current   = _get_fingerprint(conditions)
-        saved_codes, fp_saved = _load_top_codes_cache()
-
-        if saved_codes and fp_current == fp_saved:
-            self._top_codes = saved_codes
-            self._log(
-                f"[캐시] 저장된 상위 {len(saved_codes)}종목 로드"
-                f" (조건 동일: {fp_current}) → Phase2 갱신"
-            )
-            self._run_phase2()
-        else:
-            if saved_codes and fp_current != fp_saved:
-                self._log(
-                    f"[Phase1] 탐색 조건 변경 감지"
-                    f" ({fp_saved} → {fp_current}) → 전체 재스캔"
-                )
-            else:
-                self._log("[Phase1] 저장된 캐시 없음 → 전체 스캔 시작")
-            self._run_phase1()
-
-        self._refresh_timer.start(self.AUTO_REFRESH_MS)
-
-    def start(self):
-        """자동탐색 시작.
-
-        수동 시작은 저장된 top_codes 캐시를 재사용하지 않고,
-        매번 서버에서 1차 선별을 다시 수행한다.
+        매번 서버에서 1차 선별(Phase1)을 다시 수행한다.
         """
         if self._is_running:
             return
         self._is_running = True
         self._cancelled = False
-        self._next_refresh_at = None
 
-        self._log("[Phase1] 수동 시작 요청 -> 서버 1차 선별 재실행")
+        self._log("[Phase1] 탐색 시작 -> 서버 1차 선별 실행")
         self._run_phase1()
 
     def stop(self):
@@ -314,8 +282,6 @@ class Scanner:
         self._cancelled   = True
         self._phase       = "idle"
         self._scan_started_at = None
-        self._next_refresh_at = None
-        self._refresh_timer.stop()
         self._rt_eval_timer.stop()
         self.kiwoom.tr_queue.clear()    # 대기 중인 TR 모두 제거
         self._unregister_realtime()
@@ -332,25 +298,51 @@ class Scanner:
             return 0
         return max(0, int(time.time() - self._scan_started_at))
 
-    def get_next_refresh_remaining_seconds(self) -> int | None:
-        if self._next_refresh_at is None:
-            return None
-        return max(0, int(self._next_refresh_at - time.time()))
-
-    def _schedule_next_refresh(self):
-        self._refresh_timer.stop()
-        self._next_refresh_at = time.time() + (self.AUTO_REFRESH_MS / 1000)
-        self._refresh_timer.start(self.AUTO_REFRESH_MS)
-
-    # ── Phase 1: 거래량 상위 수집 (opt10030) ─────────────────────────────────
+    # ── Phase 1: 종목 수집 (거래량 상위 or 전체) ──────────────────────────────
     def _run_phase1(self):
         if not self._is_scanning:
             self._scan_started_at = time.time()
-        self._next_refresh_at = None
-        self._phase        = "phase1"
-        self._is_scanning  = True
-        self._avg_volumes  = {}
-        self._start_opt10030_fetch()
+        self._phase       = "phase1"
+        self._is_scanning = True
+        self._avg_volumes = {}
+
+        conditions = self.config.get_scan()
+        if conditions.get("ema_band_enabled"):
+            # EMA 하한밴드 조건: opt10030 대신 전체 종목 코드 직접 수집
+            self._start_all_codes_fetch()
+        else:
+            self._start_opt10030_fetch()
+
+    def _start_all_codes_fetch(self):
+        """EMA 하한밴드 모드 전용 — TR 없이 GetCodeListByMarket으로 전체 종목 수집.
+
+        코스피(0) / 코스닥(10) 종목코드를 직접 읽어와 _top_codes에 저장한 뒤
+        Phase2(일봉 일괄 조회)로 즉시 진행한다.
+        """
+        market = self.config.get("scan", "market") or "both"
+        market_map = {
+            "kospi":  ["0"],
+            "kosdaq": ["10"],
+            "both":   ["0", "10"],
+        }
+        target_markets = market_map.get(market, ["0", "10"])
+
+        codes: list = []
+        for m in target_markets:
+            m_codes = self.kiwoom.get_code_list_by_market(m)
+            codes.extend(m_codes)
+
+        if self._progress_cb:
+            self._progress_cb("전체 종목 수집", len(codes), len(codes), "")
+
+        self._top_codes = codes
+        fp = _get_fingerprint(self.config.get_scan())
+        _save_top_codes_cache(self._top_codes, fp)
+        self._log(
+            f"[Phase1] EMA 하한밴드 모드 — 전체 종목 {len(self._top_codes)}개 수집"
+            f" (시장: {market}, 지문: {fp})"
+        )
+        self._run_phase2()
 
     @staticmethod
     def _build_opt10030_params(market: str) -> dict:
@@ -427,7 +419,6 @@ class Scanner:
     def _run_phase2(self):
         if not self._is_scanning:
             self._scan_started_at = time.time()
-        self._next_refresh_at = None
         self._log(f"[Phase2] 상위 {len(self._top_codes)}종목 일봉 갱신")
         self._phase        = "phase2"
         self._is_scanning  = True
@@ -516,7 +507,6 @@ class Scanner:
             self._phase       = "idle"
             self._scan_started_at = None
             self._evaluate_and_emit()
-            self._schedule_next_refresh()
             if self._done_cb:
                 self._done_cb()
 
@@ -618,7 +608,6 @@ class Scanner:
         self._phase       = "idle"
         self._scan_started_at = None
         self._evaluate_and_emit()
-        self._schedule_next_refresh()
         if self._done_cb:
             self._done_cb()
 
@@ -632,6 +621,12 @@ class Scanner:
             "trading_value": 0,
             "trend": 0, "pullback": 0, "price_floor": 0, "strength": 0, "rebound": 0,
             "ref_candle": 0, "close_above_prev": 0, "near_high_support": 0,
+            "ema_band": 0,
+            # EMA 하한밴드 세부 진단 카운터
+            "ema_no_data": 0,    # 데이터 부족 (band224 or EMA448 계산 불가)
+            "ema_bullish": 0,    # ① 양봉
+            "ema_between": 0,    # ② band224 ≤ close ≤ EMA448
+            "ema_prev": 0,       # ③ 이전 N봉 모두 기준밴드 아래
         }
 
         for code in self._top_codes:
@@ -664,6 +659,23 @@ class Scanner:
             if conditions.get("ref_candle_pullback_enabled") and ev.get("ref_candle_ok"):    stat["ref_candle"]        += 1
             if conditions.get("close_above_prev_enabled")    and ev.get("close_above_prev_ok"): stat["close_above_prev"] += 1
             if conditions.get("near_high_support_enabled")   and ev.get("near_high_support_ok"): stat["near_high_support"] += 1
+            if conditions.get("ema_band_enabled"):
+                if ev.get("ema_band_ok"):
+                    stat["ema_band"] += 1
+                # 세부 진단: 어느 조건에서 막히는지 추적
+                b224 = ev.get("ema_val")
+                e448 = ev.get("ema_band")
+                if b224 is None or e448 is None:
+                    stat["ema_no_data"] += 1
+                else:
+                    candles_ev = CANDLE_CACHE.get(code, {}).get("data") or []
+                    if candles_ev:
+                        cl = float(candles_ev[0].get("close", 0) or 0)
+                        op = float(candles_ev[0].get("open",  0) or 0)
+                        if cl > op:
+                            stat["ema_bullish"] += 1
+                        if b224 <= cl <= e448:
+                            stat["ema_between"] += 1
 
             if ev["match"]:
                 results.append(_make_row(code, name, price, ev))
@@ -696,8 +708,19 @@ class Scanner:
         if conditions.get("ref_candle_pullback_enabled"): stat_parts.append(f"기준봉눌림:{stat['ref_candle']}/{total}")
         if conditions.get("close_above_prev_enabled"):    stat_parts.append(f"전일종가초과:{stat['close_above_prev']}/{total}")
         if conditions.get("near_high_support_enabled"):   stat_parts.append(f"고점지지:{stat['near_high_support']}/{total}")
+        if conditions.get("ema_band_enabled"):
+            stat_parts.append(f"EMA밴드:{stat['ema_band']}/{total}")
         if stat_parts:
             self._log(f"[평가] 조건별 통과: {', '.join(stat_parts)}")
+        # EMA 하한밴드 세부 진단 로그 (활성화 시)
+        if conditions.get("ema_band_enabled"):
+            self._log(
+                f"[EMA밴드 진단] "
+                f"데이터부족:{stat['ema_no_data']} | "
+                f"양봉:{stat['ema_bullish']}/{total - stat['ema_no_data']} | "
+                f"밴드사이:{stat['ema_between']}/{total - stat['ema_no_data']} | "
+                f"최종통과:{stat['ema_band']}/{total}"
+            )
         self._log(f"[평가] 조건 만족 {len(results)}개 / {total}개")
         if self._result_cb:
             self._result_cb(results)
@@ -731,15 +754,6 @@ class Scanner:
         self._evaluate_and_emit()
         if self._done_cb:
             self._done_cb()
-
-    # ── 2시간 자동 갱신 ────────────────────────────────────────────────────────
-    def _on_auto_refresh(self):
-        if not self._is_running or self._is_scanning:
-            return
-        self._log("[자동갱신] 2시간 경과 → Phase2 갱신 시작")
-        self._cancelled = False
-        self._next_refresh_at = None
-        self._run_phase2()
 
     # ── 실시간 등록/해제 ───────────────────────────────────────────────────────
     def _register_realtime(self, codes=None):

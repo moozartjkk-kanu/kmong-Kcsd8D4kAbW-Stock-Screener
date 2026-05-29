@@ -6,7 +6,7 @@
   "scan": {
     "market": "both",
     "condition_mode": "AND",
-    "top_n": 200,
+    "top_n": 1500,
     "rsi_enabled": false,
     "rsi_period": 14,
     "rsi_min": 0.0,
@@ -16,7 +16,7 @@
     "ma_condition": "above",
     "ma_short_period": 5,
     "ma_long_period": 20,
-    "volume_enabled": true,
+    "volume_enabled": false,
     "volume_avg_days": 20,
     "volume_ratio": 1.1,
     "breakout_enabled": false,
@@ -29,7 +29,7 @@
     "trading_value_increase_enabled": true,
     "trading_value_increase_pct": 100.0,
     "trading_value_avg_days": 20,
-    "trend_enabled": true,
+    "trend_enabled": false,
     "trend_close_above_ma20": true,
     "trend_ma20_rising": true,
     "trend_ma60_rising": false,
@@ -45,7 +45,7 @@
     "price_floor_enabled": false,
     "price_floor_days": 27,
     "price_floor_ratio": 0.92,
-    "strength_enabled": true,
+    "strength_enabled": false,
     "strength_days": 10,
     "strength_ref_days": 20,
     "rebound_enabled": false,
@@ -61,6 +61,13 @@
     "close_above_prev_enabled": false,
     "near_high_support_enabled": false,
     "near_high_support_days": 10,
-    "near_high_support_pct": 2.0
+    "near_high_support_pct": 2.0,
+    "ema_band_enabled": true,
+    "ema_band_ma_type": "ema",
+    "ema_band_period": 224,
+    "ema_band_period2": 448,
+    "ema_band_lookback": 40,
+    "ema_band_sigma": 2.0,
+    "ema_band_first_breakout_bars": 3
   }
 }

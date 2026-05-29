@@ -634,7 +634,7 @@ class KiwoomAPI:
             candles = []
             repeat_cnt = self.get_repeat_cnt(trcode, rqname)
             self._debug(f"[TR] opt10081 repeat_cnt={repeat_cnt} (rqname={rqname})")
-            for i in range(min(repeat_cnt, 60)):
+            for i in range(repeat_cnt):
                 candle = {
                     "date": self.get_comm_data(trcode, rqname, i, "일자"),
                     "open": self.get_comm_data(trcode, rqname, i, "시가"),

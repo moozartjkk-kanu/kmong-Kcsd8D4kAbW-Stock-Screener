@@ -113,6 +113,19 @@ DEFAULT_CONFIG = {
         "near_high_support_enabled": False,
         "near_high_support_days": 10,
         "near_high_support_pct": 2.0,
+
+        # MA 하한밴드 조건 (224 상향 돌파 첫 양봉, 224~448 사이)
+        # band = EMA(C, period) + Avgif(C-EMA<0) − sigma × Stdevif(C-EMA<0)
+        # 조건: ① 양봉  ② close ≥ band224 (상향 돌파)
+        #       ③ close ≤ band448 (두 밴드 사이)  ④ 최근 N봉 처음 돌파
+        "ema_band_enabled": False,
+        "ema_band_ma_type": "ema",           # "ema"=지수이동평균 | "sma"=단순이동평균
+        "ema_band_period": 224,              # 가격1: 첫 번째 이동평균 기간 (기본 224)
+        "ema_band_period2": 448,             # 가격2: 두 번째 이동평균 기간 (기본 448)
+        "ema_band_lookback": 60,             # Avgif/Stdevif 계산 기간 (일)
+        "ema_band_sigma": 2.0,               # 표준편차 배수
+        "ema_band_first_breakout_bars": 10,  # 처음 돌파 확인 기간 (N봉)
+        "ema_band_near_pct": 2.0,            # 하위 호환용 (더 이상 사용 안 함)
     }
 }
 
