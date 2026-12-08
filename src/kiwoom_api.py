@@ -140,38 +140,38 @@ class RateLimiter:
                 app.processEvents()
             time.sleep(min(0.1, remaining))
 
+    def _required_wait(self, now: float) -> float:
+        """현재 시점에서 필요한 대기 시간(초). 0이면 바로 호출 가능. (lock 보유 상태에서 호출)"""
+        while self.calls and self.calls[0] < now - self.period:
+            self.calls.popleft()
+        while self.calls_minute and self.calls_minute[0] < now - 60.0:
+            self.calls_minute.popleft()
+
+        wait = 0.0
+        if len(self.calls) >= self.max_calls:                       # 초당 제한
+            wait = max(wait, self.calls[0] + self.period - now + 0.05)
+        if len(self.calls_minute) >= self.max_calls_per_min:        # 분당 제한
+            wait = max(wait, self.calls_minute[0] + 60.0 - now + 0.1)
+        return wait
+
     def wait_if_needed(self):
-        """필요시 대기하여 호출 제한 준수 (초당 + 분당)"""
-        with self.lock:
-            now = time.time()
+        """필요시 대기하여 호출 제한 준수 (초당 + 분당)
 
-            # === 초당 제한 ===
-            while self.calls and self.calls[0] < now - self.period:
-                self.calls.popleft()
-
-            if len(self.calls) >= self.max_calls:
-                sleep_time = self.calls[0] + self.period - now + 0.05
-                if sleep_time > 0:
-                    self._sleep_responsive(sleep_time)
+        ✅ 대기(processEvents 포함)하는 동안에는 lock 을 잡지 않는다.
+           lock 을 쥔 채 이벤트를 처리하면, 그 사이 같은 스레드에서
+           다시 호출될 때 Lock 을 영원히 기다리는 교착이 생긴다.
+        """
+        while True:
+            with self.lock:
                 now = time.time()
-                while self.calls and self.calls[0] < now - self.period:
-                    self.calls.popleft()
-
-            # === 분당 제한 ===
-            while self.calls_minute and self.calls_minute[0] < now - 60.0:
-                self.calls_minute.popleft()
-
-            if len(self.calls_minute) >= self.max_calls_per_min:
-                sleep_time = self.calls_minute[0] + 60.0 - now + 0.1
-                if sleep_time > 0:
-                    self._sleep_responsive(min(sleep_time, 5.0))  # 최대 5초 대기
-                now = time.time()
-                while self.calls_minute and self.calls_minute[0] < now - 60.0:
-                    self.calls_minute.popleft()
-
-            # 현재 호출 기록
-            self.calls.append(time.time())
-            self.calls_minute.append(time.time())
+                wait = self._required_wait(now)
+                if wait <= 0:
+                    # 현재 호출 기록 후 통과
+                    self.calls.append(now)
+                    self.calls_minute.append(now)
+                    return
+            # lock 해제 상태에서 대기 (최대 1초씩 끊어 재확인)
+            self._sleep_responsive(min(wait, 1.0))
 
 
 class OrderQueue:
@@ -322,6 +322,14 @@ class TRQueue:
             self._debug("[TR큐] 큐 비어있음 - 처리 완료")
             return
 
+        # ✅ 쿨다운 중이면 큐를 소비하지 않고 해제 시점까지 대기
+        #    (그대로 진행하면 쿨다운 동안의 요청이 전부 빈 결과로 처리됨)
+        remaining = self.kiwoom.tr_cooldown_remaining()
+        if remaining > 0:
+            self._debug(f"[TR큐] 쿨다운 대기 {remaining:.1f}초")
+            self._process_timer.start(int(remaining * 1000) + self._min_interval_ms)
+            return
+
         tr_func, args, kwargs, callback = self._queue.popleft()
         self._debug(f"[TR큐] 처리 시작: {tr_func.__name__} (남은 대기: {len(self._queue)}개)")
 
@@ -384,9 +392,12 @@ class KiwoomAPI:
         self._tr_timed_out = False
         # ✅ TR 재진입 방지 플래그 (QEventLoop 중첩 호출 차단)
         self._tr_busy = False
-        # 타임아웃 비활성화 (0 또는 None이면 무제한 대기)
-        # opw00018 등 계좌 조회는 시간이 오래 걸릴 수 있음
-        self._tr_timeout_ms = 0
+        # ✅ TR 응답 대기 타임아웃 (ms)
+        #    서버가 요청을 거부하면 OnReceiveTrData가 오지 않으므로,
+        #    무제한 대기하면 _tr_busy가 영구히 True로 남아 TR 큐 전체가 멈춘다.
+        self._tr_timeout_ms = 15000
+        self._tr_seq = 0  # rqname 고유 번호 (지연 도착 응답 구분용)
+        self._candle_limit = 0  # opt10081 추출 개수 제한 (0=전체)
         self._tr_record_overrides = {}
 
         # TR 호출 제한 (초당 5회 + 분당 60회)
@@ -439,10 +450,14 @@ class KiwoomAPI:
         """TR 쿨다운 중인지 확인 (-209 에러 후 일시적 차단)"""
         return time.time() < self._tr_cooldown_until
 
-    def _activate_tr_cooldown(self, duration_sec=30):
-        """TR 쿨다운 활성화 (-209 에러 감지 시 호출)"""
-        self._tr_cooldown_until = time.time() + duration_sec
-        print(f"[TR쿨다운] {duration_sec}초간 TR 호출 차단 (-209 에러 감지)")
+    def tr_cooldown_remaining(self):
+        """쿨다운 남은 시간(초). 쿨다운 중이 아니면 0."""
+        return max(0.0, self._tr_cooldown_until - time.time())
+
+    def _activate_tr_cooldown(self, duration_sec=30, reason="-209 에러 감지"):
+        """TR 쿨다운 활성화 (조회 제한 감지 시 호출)"""
+        self._tr_cooldown_until = max(self._tr_cooldown_until, time.time() + duration_sec)
+        print(f"[TR쿨다운] {duration_sec}초간 TR 호출 차단 ({reason})")
 
     def is_tr_queue_busy(self):
         """TR 큐가 처리 중인지 확인"""
@@ -573,39 +588,103 @@ class KiwoomAPI:
         self.ocx.dynamicCall("SetInputValue(QString, QString)", id, value)
 
     def comm_rq_data(self, rqname, trcode, next, screen_no):
-        """TR 요청 (Rate Limiting + 재진입 방지 + 쿨다운 적용)"""
-        # ✅ 재진입 방지: 이미 TR 처리 중이면 경고 후 스킵
+        """TR 요청 (Rate Limiting + 재진입 방지 + 쿨다운 + 타임아웃 적용)
+
+        Returns:
+            bool: 응답 수신 성공 여부. 실패 시 self.tr_data 는 빈 dict.
+        """
+        # ✅ 재진입 방지: 이미 TR 처리 중이면 스킵
+        #    (진행 중인 TR의 tr_data 를 건드리지 않도록 초기화보다 먼저 검사.
+        #     호출자는 반환값 False 를 보고 tr_data 를 읽지 말아야 한다)
         if self._tr_busy:
             self._debug(f"[TR] BLOCKED (busy) rqname={rqname} trcode={trcode}")
-            return
+            return False
+
+        # ✅ 스킵/실패 시 이전 TR 응답이 남아 다른 종목 데이터로 재사용되지 않도록 초기화
+        self.tr_data = {}
 
         # ✅ 쿨다운 중이면 TR 요청 스킵 (-209 에러 방지)
         if self.is_tr_cooldown():
             self._debug(f"[TR] BLOCKED (cooldown) rqname={rqname} trcode={trcode}")
-            return
+            return False
 
-        # TR 호출 제한 대기
-        self.rate_limiter.wait_if_needed()
-
+        # ✅ 호출 제한 대기 "전에" busy 를 먼저 세운다.
+        #    대기 중 processEvents() 로 타이머가 돌아 다른 TR 요청이 들어와도
+        #    위의 busy 검사에서 걸러져 중첩 요청·교착이 생기지 않는다.
         self._tr_busy = True
-        self._debug(f"[TR] request rqname={rqname} trcode={trcode}")
-        self.tr_data = {}
-
+        timer = None
+        received = False
         try:
-            self.ocx.dynamicCall(
+            self.rate_limiter.wait_if_needed()
+
+            # 대기 중 쿨다운이 걸렸을 수 있음
+            if self.is_tr_cooldown():
+                self._debug(f"[TR] BLOCKED (cooldown after wait) rqname={rqname} trcode={trcode}")
+                return False
+
+            # ✅ 요청마다 고유 rqname 사용 → 타임아웃 이후 늦게 도착한 이전 응답을 구분해 무시
+            self._tr_seq = (self._tr_seq + 1) % 1000000
+            req_name = f"{rqname}_{self._tr_seq}"
+
+            self._tr_timed_out = False
+            self._expected_rqname = req_name
+            self._expected_trcode = trcode
+            self._debug(f"[TR] request rqname={req_name} trcode={trcode}")
+            self.tr_data = {}
+
+            ret = self.ocx.dynamicCall(
                 "CommRqData(QString, QString, int, QString)",
-                rqname, trcode, next, screen_no
+                req_name, trcode, next, screen_no
             )
+            # ✅ 요청 자체가 거부되면 응답 이벤트가 오지 않으므로 대기하지 않는다.
+            if ret != 0:
+                print(f"[TR] 요청 실패 ret={ret} rqname={rqname} trcode={trcode}")
+                if ret in (-200, -209):  # 시세조회 과부하 / 조회 제한
+                    self._activate_tr_cooldown(30, f"요청 실패 ret={ret}")
+                return False
+
             self.tr_event_loop = QEventLoop()
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._on_tr_timeout)
+            timer.start(self._tr_timeout_ms)
             self.tr_event_loop.exec_()
+
+            received = not self._tr_timed_out and bool(self.tr_data)
+            if self._tr_timed_out:
+                print(f"[TR] 응답 타임아웃 ({self._tr_timeout_ms // 1000}초) rqname={rqname} trcode={trcode}")
+                self.tr_data = {}
         finally:
+            if timer is not None:
+                timer.stop()
+            self._expected_rqname = None
+            self._expected_trcode = None
             self._tr_busy = False
-        self._debug(f"[TR] completed rqname={rqname} trcode={trcode}")
+        self._debug(f"[TR] completed rqname={req_name} trcode={trcode} ok={received}")
+        return received
+
+    def _on_tr_timeout(self):
+        """TR 응답 대기 타임아웃 → 대기 루프 해제"""
+        self._tr_timed_out = True
+        if self.tr_event_loop and self.tr_event_loop.isRunning():
+            self.tr_event_loop.exit()
+
+    def _abort_pending_tr(self, rqname):
+        """서버가 요청을 거부한 경우(-209 등) 대기 중인 TR 루프를 즉시 해제"""
+        if self._expected_rqname and rqname == self._expected_rqname:
+            self._tr_timed_out = True
+            if self.tr_event_loop and self.tr_event_loop.isRunning():
+                self.tr_event_loop.exit()
 
     def _on_receive_tr_data(self, screen_no, rqname, trcode, record_name, next,
                             unused1, unused2, unused3, unused4):
         """TR 데이터 수신 이벤트 핸들러"""
         self._debug(f"[TR] received rqname={rqname} trcode={trcode} record_name={record_name}")
+
+        # ✅ 현재 대기 중인 요청의 응답이 아니면 무시 (타임아웃 후 늦게 도착한 응답)
+        if self._expected_rqname is None or rqname != self._expected_rqname:
+            self._debug(f"[TR] 대기 중이 아닌 응답 무시 rqname={rqname} (expected={self._expected_rqname})")
+            return
 
         # TR 데이터 기본 정보 저장
         self.tr_data = {
@@ -634,7 +713,9 @@ class KiwoomAPI:
             candles = []
             repeat_cnt = self.get_repeat_cnt(trcode, rqname)
             self._debug(f"[TR] opt10081 repeat_cnt={repeat_cnt} (rqname={rqname})")
-            for i in range(repeat_cnt):
+            # 서버는 최대 약 600봉을 보내지만 필요한 개수만 추출 (GetCommData 호출 수 절감)
+            limit = self._candle_limit if self._candle_limit else repeat_cnt
+            for i in range(min(repeat_cnt, limit)):
                 candle = {
                     "date": self.get_comm_data(trcode, rqname, i, "일자"),
                     "open": self.get_comm_data(trcode, rqname, i, "시가"),
@@ -728,6 +809,10 @@ class KiwoomAPI:
             name = self.tr_data.get("record_name")
             if name:
                 return name
+            # comm_rq_data 가 실제 전송한 고유 rqname (예: "미체결조회_123")
+            sent_rqname = self.tr_data.get("rqname")
+            if sent_rqname:
+                return sent_rqname
         if rqname:
             self._debug(f"[TR] record_name missing, rqname used trcode={trcode} record_name={rqname}")
             return rqname
@@ -833,10 +918,11 @@ class KiwoomAPI:
     def get_stock_price(self, code):
         """현재가 조회 (opt10001)"""
         self.set_input_value("종목코드", code)
-        self.comm_rq_data("주식기본정보", "opt10001", 0, "0101")
+        ok = self.comm_rq_data("주식기본정보", "opt10001", 0, "0101")
+        tr = self.tr_data if ok else {}
 
         # TR 핸들러에서 미리 추출된 데이터 사용
-        data = self.tr_data.get("opt10001_data", {})
+        data = tr.get("opt10001_data", {})
         price_str = data.get("price", "")
         self._debug(f"[opt10001] code={code} price='{price_str}'")
         return abs(int(price_str)) if price_str else 0
@@ -844,10 +930,11 @@ class KiwoomAPI:
     def get_stock_info(self, code):
         """종목 기본 정보 조회"""
         self.set_input_value("종목코드", code)
-        self.comm_rq_data("주식기본정보", "opt10001", 0, "0101")
+        ok = self.comm_rq_data("주식기본정보", "opt10001", 0, "0101")
+        tr = self.tr_data if ok else {}
 
         # TR 핸들러에서 미리 추출된 데이터 사용
-        data = self.tr_data.get("opt10001_data", {})
+        data = tr.get("opt10001_data", {})
         self._debug(f"[opt10001] code={code} extracted_data={data}")
 
         info = {
@@ -981,7 +1068,13 @@ class KiwoomAPI:
         self.set_input_value("종목코드", code)
         self.set_input_value("기준일자", "")  # 오늘 기준
         self.set_input_value("수정주가구분", "1")
-        self.comm_rq_data("일봉조회", "opt10081", 0, "0102")
+        self._candle_limit = int(count or 0)
+        try:
+            ok = self.comm_rq_data("일봉조회", "opt10081", 0, "0102")
+        finally:
+            self._candle_limit = 0
+        if not ok:
+            return []
 
         # TR 핸들러에서 미리 추출된 데이터 사용
         raw_candles = self.tr_data.get("opt10081_candles", [])
@@ -1024,7 +1117,8 @@ class KiwoomAPI:
         self.set_input_value("금액수량구분", "1")   # 1=금액
         self.set_input_value("매매구분", "0")        # 0=순매수
         self.set_input_value("단위구분", "1000")     # 천주
-        self.comm_rq_data("투자자매매동향", "opt10059", 0, "0197")
+        if not self.comm_rq_data("투자자매매동향", "opt10059", 0, "0197"):
+            return []
 
         raw_records = self.tr_data.get("opt10059_records", [])
         self._debug(f"[opt10059] code={code} raw_records={len(raw_records)}")
@@ -1074,7 +1168,8 @@ class KiwoomAPI:
         if str(prev_next).strip().upper() in ("Y", "2", "TRUE", "T", "1"):
             next_flag = 2
 
-        self.comm_rq_data("거래량상위", "opt10030", next_flag, "0106")
+        if not self.comm_rq_data("거래량상위", "opt10030", next_flag, "0106"):
+            return {"rows": [], "next": ""}
 
         rows = self.tr_data.get("opt10030_rows", [])
         next_yn = self.tr_data.get("next", "")
@@ -1090,7 +1185,8 @@ class KiwoomAPI:
         self.set_input_value("비밀번호입력매체구분", "00")
         # 조회구분: 1=합산, 2=개별
         self.set_input_value("조회구분", "1")
-        self.comm_rq_data("계좌잔고", "opw00018", 0, "0103")
+        ok = self.comm_rq_data("계좌잔고", "opw00018", 0, "0103")
+        tr = self.tr_data if ok else {}
 
         # ✅ TR 핸들러에서 미리 추출된 데이터 사용 (버퍼 유실 방지)
         def safe_int(val):
@@ -1102,7 +1198,7 @@ class KiwoomAPI:
                 return 0
 
         # 싱글 데이터 (예수금, 총평가 등)
-        single_data = self.tr_data.get("opw00018_single", {})
+        single_data = tr.get("opw00018_single", {})
         deposit = single_data.get("deposit", 0)
         total_purchase = single_data.get("total_purchase", 0)
         total_eval = single_data.get("total_eval", 0)
@@ -1125,7 +1221,7 @@ class KiwoomAPI:
         self._debug(f"[opw00018] single_data: deposit={deposit} total_eval={total_eval}")
 
         # 보유 종목 (멀티 데이터)
-        holdings_raw = self.tr_data.get("opw00018_holdings", [])
+        holdings_raw = tr.get("opw00018_holdings", [])
         holdings = []
 
         for raw in holdings_raw:
@@ -1219,7 +1315,8 @@ class KiwoomAPI:
         self.set_input_value("비밀번호", "")  # 비밀번호 직접 전달
         self.set_input_value("비밀번호입력매체구분", "00")
         self.set_input_value("조회구분", "2")  # 2: 일반조회
-        self.comm_rq_data("예수금조회", "opw00001", 0, "0106")
+        ok = self.comm_rq_data("예수금조회", "opw00001", 0, "0106")
+        tr = self.tr_data if ok else {}
 
         # ✅ TR 핸들러에서 미리 추출된 데이터 사용 (버퍼 유실 방지)
         def safe_int(val):
@@ -1234,7 +1331,7 @@ class KiwoomAPI:
                 return 0
 
         # TR 핸들러에서 추출된 데이터
-        extracted = self.tr_data.get("opw00001_data", {})
+        extracted = tr.get("opw00001_data", {})
         fields = extracted.get("fields", {})
 
         def first_nonzero(field_names):
@@ -1433,7 +1530,8 @@ class KiwoomAPI:
         self.set_input_value("매매구분", "0")  # 0: 전체, 1: 매도, 2: 매수
         self.set_input_value("종목코드", "")
         self.set_input_value("체결구분", "1")  # 1: 미체결
-        self.comm_rq_data("미체결조회", "opt10075", 0, "0104")
+        if not self.comm_rq_data("미체결조회", "opt10075", 0, "0104"):
+            return []
 
         record_name = self._get_record_name("미체결조회", "opt10075", "미체결조회")
         orders = []
@@ -1619,7 +1717,8 @@ class KiwoomAPI:
         self.set_input_value("비밀번호", "")
         self.set_input_value("비밀번호입력매체구분", "00")
         self.set_input_value("조회구분", "0")  # 0: 전체
-        self.comm_rq_data("당일체결조회", "opt10085", 0, "0105")
+        if not self.comm_rq_data("당일체결조회", "opt10085", 0, "0105"):
+            return []
 
         record_name = self._get_record_name("당일체결조회", "opt10085", "당일체결조회")
         executions = []
@@ -1757,6 +1856,8 @@ class KiwoomAPI:
         # ✅ -209 에러 감지: 과도한 조회요청 → TR 쿨다운 활성화
         if "-209" in msg or "과도한 조회" in msg:
             self._activate_tr_cooldown(30)  # 30초 쿨다운
+            # 거부된 요청은 응답 데이터가 오지 않으므로 대기 루프를 바로 해제
+            self._abort_pending_tr(rqname)
 
         if self.on_message_callback:
             self.on_message_callback(screen_no, rqname, trcode, msg)

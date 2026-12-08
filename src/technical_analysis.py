@@ -33,7 +33,8 @@ class TechnicalAnalysis:
             return None
 
         # 최신순 → 오래된순으로 뒤집기
-        prices = list(reversed(close_prices[:period + 2]))
+        # 전체 이력을 사용해야 Wilder 평활이 충분히 수렴하여 HTS(키움) RSI와 일치함
+        prices = [float(p) for p in reversed(close_prices)]
 
         # 첫 번째 평균 계산 (단순평균)
         gains = []
@@ -67,170 +68,172 @@ class TechnicalAnalysis:
     # ------------------------------------------------------------------
     # 이동평균
     # ------------------------------------------------------------------
-    @staticmethod
-    def calculate_ema(close_prices: list, period: int):
-        """
-        지수이동평균 (EMA, Exponential Moving Average)
-        close_prices: 최신순 (인덱스 0 = 가장 최근)
-        """
-        if not close_prices or len(close_prices) < period:
-            return None
-        try:
-            prices = list(reversed(close_prices))  # 오래된순
-            k = 2.0 / (period + 1)
-            ema = sum(float(p) for p in prices[:period]) / period
-            for p in prices[period:]:
-                ema = float(p) * k + ema * (1 - k)
-            return round(ema, 2)
-        except Exception:
-            return None
+    # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+    # @staticmethod
+    # def calculate_ema(close_prices: list, period: int):
+        # """
+        # 지수이동평균 (EMA, Exponential Moving Average)
+        # close_prices: 최신순 (인덱스 0 = 가장 최근)
+        # """
+        # if not close_prices or len(close_prices) < period:
+            # return None
+        # try:
+            # prices = list(reversed(close_prices))  # 오래된순
+            # k = 2.0 / (period + 1)
+            # ema = sum(float(p) for p in prices[:period]) / period
+            # for p in prices[period:]:
+                # ema = float(p) * k + ema * (1 - k)
+            # return round(ema, 2)
+        # except Exception:
+            # return None
 
-    @staticmethod
-    def calculate_ma_lower_band(close_prices: list, period: int, lookback: int,
-                                sigma: float = 2.0, ma_type: str = "ema"):
-        """
-        이동평균 하한밴드:
-          A = Ma(C, period, ma_type)            ← 지수(EMA) 또는 단순(SMA)
-          neg_devs = [C-A 중 C-A < 0 인 값들]   (lookback일 기간)
-          band = A + Avgif(neg_devs) - sigma * Stdevif(neg_devs)
+    # @staticmethod
+    # def calculate_ma_lower_band(close_prices: list, period: int, lookback: int,
+                                # sigma: float = 2.0, ma_type: str = "ema"):
+        # """
+        # 이동평균 하한밴드:
+          # A = Ma(C, period, ma_type)            ← 지수(EMA) 또는 단순(SMA)
+          # neg_devs = [C-A 중 C-A < 0 인 값들]   (lookback일 기간)
+          # band = A + Avgif(neg_devs) - sigma * Stdevif(neg_devs)
 
-        Args:
-            close_prices : 종가 리스트 (최신순)
-            period       : 이동평균 기간 (가격1)
-            lookback     : Avgif/Stdevif 계산 기간 (일)
-            sigma        : 표준편차 배수 (기본 2.0)
-            ma_type      : "ema" = 지수이동평균 | "sma" = 단순이동평균
+        # Args:
+            # close_prices : 종가 리스트 (최신순)
+            # period       : 이동평균 기간 (가격1)
+            # lookback     : Avgif/Stdevif 계산 기간 (일)
+            # sigma        : 표준편차 배수 (기본 2.0)
+            # ma_type      : "ema" = 지수이동평균 | "sma" = 단순이동평균
 
-        Returns:
-            (ma_today, lower_band) | (None, None)
-        """
-        needed = period + lookback
-        if not close_prices or len(close_prices) < needed:
-            return None, None
-        try:
-            # 전체 데이터를 oldest-first로 정렬 (EMA warm-up 충분히 확보)
-            all_prices = list(reversed(close_prices))   # 오래된순
+        # Returns:
+            # (ma_today, lower_band) | (None, None)
+        # """
+        # needed = period + lookback
+        # if not close_prices or len(close_prices) < needed:
+            # return None, None
+        # try:
+            # # 전체 데이터를 oldest-first로 정렬 (EMA warm-up 충분히 확보)
+            # all_prices = list(reversed(close_prices))   # 오래된순
 
-            if ma_type == "sma":
-                # SMA: 최근 needed개만 필요
-                prices = all_prices[-needed:]
-                ma_list = [
-                    sum(float(p) for p in prices[i - period + 1: i + 1]) / period
-                    for i in range(period - 1, len(prices))
-                ]
-            else:
-                # EMA: 전체 데이터로 충분히 warm-up 후 최근 needed개 추출
-                k = 2.0 / (period + 1)
-                ema = sum(float(p) for p in all_prices[:period]) / period
-                full_ma = [ema]
-                for p in all_prices[period:]:
-                    ema = float(p) * k + ema * (1 - k)
-                    full_ma.append(ema)
-                # 최근 needed개에 해당하는 MA와 가격만 사용
-                prices = all_prices[-needed:]
-                ma_list = full_ma[-(needed - period + 1):]   # lookback+1개
+            # if ma_type == "sma":
+                # # SMA: 최근 needed개만 필요
+                # prices = all_prices[-needed:]
+                # ma_list = [
+                    # sum(float(p) for p in prices[i - period + 1: i + 1]) / period
+                    # for i in range(period - 1, len(prices))
+                # ]
+            # else:
+                # # EMA: 전체 데이터로 충분히 warm-up 후 최근 needed개 추출
+                # k = 2.0 / (period + 1)
+                # ema = sum(float(p) for p in all_prices[:period]) / period
+                # full_ma = [ema]
+                # for p in all_prices[period:]:
+                    # ema = float(p) * k + ema * (1 - k)
+                    # full_ma.append(ema)
+                # # 최근 needed개에 해당하는 MA와 가격만 사용
+                # prices = all_prices[-needed:]
+                # ma_list = full_ma[-(needed - period + 1):]   # lookback+1개
 
-            # 최근 lookback개 MA값과 종가로 편차 계산
-            recent_ma     = ma_list[-lookback:]
-            recent_closes = [float(p) for p in prices[-lookback:]]
+            # # 최근 lookback개 MA값과 종가로 편차 계산
+            # recent_ma     = ma_list[-lookback:]
+            # recent_closes = [float(p) for p in prices[-lookback:]]
 
-            neg_devs = [c - m for c, m in zip(recent_closes, recent_ma) if c - m < 0]
-            if not neg_devs:
-                return round(ma_list[-1], 2), None
+            # neg_devs = [c - m for c, m in zip(recent_closes, recent_ma) if c - m < 0]
+            # if not neg_devs:
+                # return round(ma_list[-1], 2), None
 
-            avg_neg = sum(neg_devs) / len(neg_devs)
-            if len(neg_devs) >= 2:
-                variance = sum((d - avg_neg) ** 2 for d in neg_devs) / (len(neg_devs) - 1)
-                stdev_neg = variance ** 0.5
-            else:
-                stdev_neg = 0.0
+            # avg_neg = sum(neg_devs) / len(neg_devs)
+            # if len(neg_devs) >= 2:
+                # variance = sum((d - avg_neg) ** 2 for d in neg_devs) / (len(neg_devs) - 1)
+                # stdev_neg = variance ** 0.5
+            # else:
+                # stdev_neg = 0.0
 
-            current_ma = ma_list[-1]
-            lower_band = current_ma + avg_neg - sigma * stdev_neg
-            return round(current_ma, 2), round(lower_band, 2)
-        except Exception:
-            return None, None
+            # current_ma = ma_list[-1]
+            # lower_band = current_ma + avg_neg - sigma * stdev_neg
+            # return round(current_ma, 2), round(lower_band, 2)
+        # except Exception:
+            # return None, None
 
-    def calculate_ema_lower_band(self, close_prices: list, period: int, lookback: int,
-                                 sigma: float = 2.0):
-        """하위 호환용 래퍼 — EMA 방식 고정."""
-        return self.calculate_ma_lower_band(close_prices, period, lookback, sigma, "ema")
+    # def calculate_ema_lower_band(self, close_prices: list, period: int, lookback: int,
+                                 # sigma: float = 2.0):
+        # """하위 호환용 래퍼 — EMA 방식 고정."""
+        # return self.calculate_ma_lower_band(close_prices, period, lookback, sigma, "ema")
 
-    @staticmethod
-    def calculate_lower_band_series(close_prices: list, period: int, lookback: int,
-                                     sigma: float = 2.0, ma_type: str = "ema",
-                                     n_series: int = 2) -> list:
-        """
-        최근 n_series 봉의 하한밴드 값을 계산해 최신순(newest-first)으로 반환.
-          result[0] = 오늘 밴드, result[1] = 어제 밴드, ...
+    # @staticmethod
+    # def calculate_lower_band_series(close_prices: list, period: int, lookback: int,
+                                     # sigma: float = 2.0, ma_type: str = "ema",
+                                     # n_series: int = 2) -> list:
+        # """
+        # 최근 n_series 봉의 하한밴드 값을 계산해 최신순(newest-first)으로 반환.
+          # result[0] = 오늘 밴드, result[1] = 어제 밴드, ...
 
-        band_i = MA_i + Avgif(C-MA < 0, lookback) − sigma × Stdevif(C-MA < 0, lookback)
+        # band_i = MA_i + Avgif(C-MA < 0, lookback) − sigma × Stdevif(C-MA < 0, lookback)
 
-        데이터 부족 시 [] 반환; 개별 요소는 None 일 수 있음.
-        """
-        needed = period + lookback + n_series - 1
-        if not close_prices or len(close_prices) < needed:
-            return []
-        try:
-            # ── 전체 데이터를 oldest-first로 정렬 ─────────────────────
-            all_prices_of = list(reversed(close_prices))   # 오래된순(oldest-first)
+        # 데이터 부족 시 [] 반환; 개별 요소는 None 일 수 있음.
+        # """
+        # needed = period + lookback + n_series - 1
+        # if not close_prices or len(close_prices) < needed:
+            # return []
+        # try:
+            # # ── 전체 데이터를 oldest-first로 정렬 ─────────────────────
+            # all_prices_of = list(reversed(close_prices))   # 오래된순(oldest-first)
 
-            # ── MA 시리즈 계산 (oldest-first, 전체 데이터로 warm-up) ──
-            if ma_type == "sma":
-                # SMA는 슬라이딩 윈도우 특성상 최근 needed개만 필요
-                prices_of = all_prices_of[-needed:]
-                ma_series: list = [None] * (period - 1)
-                for i in range(period - 1, needed):
-                    ma_series.append(
-                        sum(float(prices_of[j])
-                            for j in range(i - period + 1, i + 1)) / period
-                    )
-            else:  # ema — 전체 데이터로 충분히 warm-up 후 최근 needed개 추출
-                k = 2.0 / (period + 1)
-                ema = sum(float(p) for p in all_prices_of[:period]) / period
-                full_ma: list = [None] * (period - 1) + [ema]
-                for p in all_prices_of[period:]:
-                    ema = float(p) * k + ema * (1 - k)
-                    full_ma.append(ema)
-                # band 계산에 필요한 최근 needed개만 추출
-                prices_of = all_prices_of[-needed:]
-                ma_series = full_ma[-needed:]
+            # # ── MA 시리즈 계산 (oldest-first, 전체 데이터로 warm-up) ──
+            # if ma_type == "sma":
+                # # SMA는 슬라이딩 윈도우 특성상 최근 needed개만 필요
+                # prices_of = all_prices_of[-needed:]
+                # ma_series: list = [None] * (period - 1)
+                # for i in range(period - 1, needed):
+                    # ma_series.append(
+                        # sum(float(prices_of[j])
+                            # for j in range(i - period + 1, i + 1)) / period
+                    # )
+            # else:  # ema — 전체 데이터로 충분히 warm-up 후 최근 needed개 추출
+                # k = 2.0 / (period + 1)
+                # ema = sum(float(p) for p in all_prices_of[:period]) / period
+                # full_ma: list = [None] * (period - 1) + [ema]
+                # for p in all_prices_of[period:]:
+                    # ema = float(p) * k + ema * (1 - k)
+                    # full_ma.append(ema)
+                # # band 계산에 필요한 최근 needed개만 추출
+                # prices_of = all_prices_of[-needed:]
+                # ma_series = full_ma[-needed:]
 
-            # ── 각 봉의 밴드 계산 ────────────────────────────────────
-            result = []
-            for j in range(n_series):
-                idx = needed - 1 - j          # 해당 봉의 oldest-first 인덱스
-                if idx < 0 or ma_series[idx] is None:
-                    result.append(None)
-                    continue
+            # # ── 각 봉의 밴드 계산 ────────────────────────────────────
+            # result = []
+            # for j in range(n_series):
+                # idx = needed - 1 - j          # 해당 봉의 oldest-first 인덱스
+                # if idx < 0 or ma_series[idx] is None:
+                    # result.append(None)
+                    # continue
 
-                lb_start = idx - lookback + 1
-                if (lb_start < 0
-                        or any(ma_series[i] is None
-                               for i in range(lb_start, idx + 1))):
-                    result.append(None)
-                    continue
+                # lb_start = idx - lookback + 1
+                # if (lb_start < 0
+                        # or any(ma_series[i] is None
+                               # for i in range(lb_start, idx + 1))):
+                    # result.append(None)
+                    # continue
 
-                pr_lb    = [float(prices_of[i]) for i in range(lb_start, idx + 1)]
-                ma_lb    = [ma_series[i]         for i in range(lb_start, idx + 1)]
-                neg_devs = [c - m for c, m in zip(pr_lb, ma_lb) if c - m < 0]
+                # pr_lb    = [float(prices_of[i]) for i in range(lb_start, idx + 1)]
+                # ma_lb    = [ma_series[i]         for i in range(lb_start, idx + 1)]
+                # neg_devs = [c - m for c, m in zip(pr_lb, ma_lb) if c - m < 0]
 
-                if not neg_devs:
-                    result.append(None)
-                    continue
+                # if not neg_devs:
+                    # result.append(None)
+                    # continue
 
-                avg_neg   = sum(neg_devs) / len(neg_devs)
-                stdev_neg = 0.0
-                if len(neg_devs) >= 2:
-                    variance  = sum((d - avg_neg) ** 2 for d in neg_devs) / (len(neg_devs) - 1)
-                    stdev_neg = variance ** 0.5
+                # avg_neg   = sum(neg_devs) / len(neg_devs)
+                # stdev_neg = 0.0
+                # if len(neg_devs) >= 2:
+                    # variance  = sum((d - avg_neg) ** 2 for d in neg_devs) / (len(neg_devs) - 1)
+                    # stdev_neg = variance ** 0.5
 
-                band = ma_series[idx] + avg_neg - sigma * stdev_neg
-                result.append(round(band, 2))
+                # band = ma_series[idx] + avg_neg - sigma * stdev_neg
+                # result.append(round(band, 2))
 
-            return result
-        except Exception:
-            return []
+            # return result
+        # except Exception:
+            # return []
+    # [EMA밴드·MA돌파 주석] END
 
     @staticmethod
     def calculate_sma(close_prices: list, period: int):
@@ -435,9 +438,14 @@ class TechnicalAnalysis:
             "ref_candle_found": False,
             "close_above_prev_ok": False,
             "near_high_support_ok": False,
-            "ema_band": None,
-            "ema_val": None,
-            "ema_band_ok": False,
+            # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+            # "ema_band": None,
+            # "ema_val": None,
+            # "ema_band_ok": False,
+            # "ma_breakout_ok": False,
+            # "ma_breakout_break224": False,
+            # "ma_breakout_break448": False,
+            # [EMA밴드·MA돌파 주석] END
             "match": False,
         }
 
@@ -547,7 +555,7 @@ class TechnicalAnalysis:
             result["trading_value"] = today_tv
             tv_parts = []
 
-            # 거래대금 최소 (억원) — API 단위가 원(KRW)이라고 가정
+            # 거래대금 최소 (억원) — API 단위는 백만원이므로 1억원 = 100
             tv_min_billion = float(conditions.get("trading_value_min_billion", 100))
             if tv_min_billion > 0:
                 tv_parts.append(today_tv >= tv_min_billion * 100)
@@ -722,77 +730,124 @@ class TechnicalAnalysis:
             result["close_above_prev_ok"] = ok
             checks.append(ok)
 
-        # ── EMA 하한밴드 조건 (224 상향 돌파 첫 양봉, 224~448 사이) ───────
-        if conditions.get("ema_band_enabled"):
-            period1  = int(conditions.get("ema_band_period",              224))
-            period2  = int(conditions.get("ema_band_period2",             448))
-            lookback = int(conditions.get("ema_band_lookback",             60))
-            sigma    = float(conditions.get("ema_band_sigma",             2.0))
-            ma_type  = str(conditions.get("ema_band_ma_type",           "ema"))
-            n_bars   = int(conditions.get("ema_band_first_breakout_bars",  10))
+        # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+        # # ── EMA 하한밴드 조건 (224 상향 돌파 첫 양봉, 224~448 사이) ───────
+        # if conditions.get("ema_band_enabled"):
+            # period1  = int(conditions.get("ema_band_period",              224))
+            # period2  = int(conditions.get("ema_band_period2",             448))
+            # lookback = int(conditions.get("ema_band_lookback",             60))
+            # sigma    = float(conditions.get("ema_band_sigma",             2.0))
+            # ma_type  = str(conditions.get("ema_band_ma_type",           "ema"))
+            # n_bars   = int(conditions.get("ema_band_first_breakout_bars",  10))
 
-            # band224 시리즈: 오늘 + (n_bars+1)일 이전까지 = n_bars+2개
-            # ── 이유 ─────────────────────────────────────────────────────
-            # 이전 N봉이 band224 아래인지 비교할 때, 각 봉의 "자체 밴드"를 쓰면
-            # 급락 데이터가 밴드 계산 lookback에 포함되어 밴드가 낮아진다.
-            # (예: -2일 급락 → band224[-2]도 낮아짐 → close[-2] > band224[-2] → False)
-            # 해결: "급락 이전"인 n_bars+1일 전 밴드(band224_ref)를 기준으로 사용.
-            # 이 밴드는 급락 데이터를 포함하지 않아 더 높은 값을 유지한다.
-            band224_series = self.calculate_lower_band_series(
-                close_prices, period1, lookback, sigma, ma_type,
-                n_series=n_bars + 2,   # 오늘(0) + 이전N봉(1..n_bars) + 기준봉(n_bars+1)
-            )
+            # # band224 시리즈: 오늘 + (n_bars+1)일 이전까지 = n_bars+2개
+            # # ── 이유 ─────────────────────────────────────────────────────
+            # # 이전 N봉이 band224 아래인지 비교할 때, 각 봉의 "자체 밴드"를 쓰면
+            # # 급락 데이터가 밴드 계산 lookback에 포함되어 밴드가 낮아진다.
+            # # (예: -2일 급락 → band224[-2]도 낮아짐 → close[-2] > band224[-2] → False)
+            # # 해결: "급락 이전"인 n_bars+1일 전 밴드(band224_ref)를 기준으로 사용.
+            # # 이 밴드는 급락 데이터를 포함하지 않아 더 높은 값을 유지한다.
+            # band224_series = self.calculate_lower_band_series(
+                # close_prices, period1, lookback, sigma, ma_type,
+                # n_series=n_bars + 2,   # 오늘(0) + 이전N봉(1..n_bars) + 기준봉(n_bars+1)
+            # )
 
-            # 상한선: EMA448 값 자체를 사용
-            # ── 이유 ──────────────────────────────────────────────────────
-            # band448(448일 하한밴드)을 상한선으로 쓰면 두 가지 문제 발생:
-            #  1) 상승추세 종목은 lookback 기간 내 종가 > EMA448이어서
-            #     neg_devs = [] → band448 = None → 조건 즉시 실패
-            #  2) 하락폭이 클수록 band448 < band224가 되어
-            #     "band224 ≤ close ≤ band448" 조건 자체가 불가능
-            # EMA448 값은 전체 데이터로 계산되어 항상 유효하고,
-            # "224일 하한밴드 돌파 후 448일 EMA 이하" 라는 의미를 더 정확히 표현함.
-            ema448_today = self.calculate_ema(close_prices, period2)
+            # # 상한선: EMA448 값 자체를 사용
+            # # ── 이유 ──────────────────────────────────────────────────────
+            # # band448(448일 하한밴드)을 상한선으로 쓰면 두 가지 문제 발생:
+            # #  1) 상승추세 종목은 lookback 기간 내 종가 > EMA448이어서
+            # #     neg_devs = [] → band448 = None → 조건 즉시 실패
+            # #  2) 하락폭이 클수록 band448 < band224가 되어
+            # #     "band224 ≤ close ≤ band448" 조건 자체가 불가능
+            # # EMA448 값은 전체 데이터로 계산되어 항상 유효하고,
+            # # "224일 하한밴드 돌파 후 448일 EMA 이하" 라는 의미를 더 정확히 표현함.
+            # ema448_today = self.calculate_ema(close_prices, period2)
 
-            band224_today = band224_series[0] if band224_series else None
-            # 급락 이전 기준 밴드 (n_bars+1일 전, 급락 데이터 미포함)
-            band224_ref   = (band224_series[n_bars + 1]
-                             if band224_series and len(band224_series) > n_bars + 1
-                             else band224_today)
+            # band224_today = band224_series[0] if band224_series else None
+            # # 급락 이전 기준 밴드 (n_bars+1일 전, 급락 데이터 미포함)
+            # band224_ref   = (band224_series[n_bars + 1]
+                             # if band224_series and len(band224_series) > n_bars + 1
+                             # else band224_today)
 
-            result["ema_val"]  = band224_today   # 224 하한밴드 (오늘)
-            result["ema_band"] = ema448_today    # 448일 EMA (상한 참조선)
+            # result["ema_val"]  = band224_today   # 224 하한밴드 (오늘)
+            # result["ema_band"] = ema448_today    # 448일 EMA (상한 참조선)
 
-            ok = False
-            if (band224_today is not None and ema448_today is not None
-                    and len(close_prices) > 0 and len(open_prices) > 0):
+            # ok = False
+            # if (band224_today is not None and ema448_today is not None
+                    # and len(close_prices) > 0 and len(open_prices) > 0):
 
-                today_close = float(close_prices[0])
-                today_open  = float(open_prices[0])
+                # today_close = float(close_prices[0])
+                # today_open  = float(open_prices[0])
 
-                # ① 양봉 (종가 > 시가)
-                bullish = today_close > today_open
+                # # ① 양봉 (종가 > 시가)
+                # bullish = today_close > today_open
 
-                # ② 종가 ≥ band224 (224일 하한밴드 상향 돌파)
-                # ③ 종가 ≤ EMA448 (448일 EMA 아래 — 아직 완전 회복 전)
-                between_bands = band224_today <= today_close <= ema448_today
+                # # ② 종가 ≥ band224 (224일 하한밴드 상향 돌파)
+                # # ③ 종가 ≤ EMA448 (448일 EMA 아래 — 아직 완전 회복 전)
+                # between_bands = band224_today <= today_close <= ema448_today
 
-                # ④ 최근 N봉 동안 처음 돌파
-                # ── 기준 밴드(band224_ref): n_bars+1일 전 밴드 사용 ──────────
-                # 이전 N봉의 종가를 각 봉의 "자체 밴드"와 비교하면,
-                # 급락 데이터가 lookback에 포함되어 밴드가 낮아지는 순환 문제 발생.
-                # n_bars+1일 전 밴드(급락 이전)를 기준으로 쓰면 이 문제를 해결할 수 있음.
-                prev_all_below = False
-                if band224_ref is not None and len(close_prices) >= n_bars + 1:
-                    prev_all_below = all(
-                        float(close_prices[j]) < band224_ref
-                        for j in range(1, n_bars + 1)
-                    )
+                # # ④ 최근 N봉 동안 처음 돌파
+                # # ── 기준 밴드(band224_ref): n_bars+1일 전 밴드 사용 ──────────
+                # # 이전 N봉의 종가를 각 봉의 "자체 밴드"와 비교하면,
+                # # 급락 데이터가 lookback에 포함되어 밴드가 낮아지는 순환 문제 발생.
+                # # n_bars+1일 전 밴드(급락 이전)를 기준으로 쓰면 이 문제를 해결할 수 있음.
+                # prev_all_below = False
+                # if band224_ref is not None and len(close_prices) >= n_bars + 1:
+                    # prev_all_below = all(
+                        # float(close_prices[j]) < band224_ref
+                        # for j in range(1, n_bars + 1)
+                    # )
 
-                ok = bullish and between_bands and prev_all_below
+                # ok = bullish and between_bands and prev_all_below
 
-            result["ema_band_ok"] = ok
-            checks.append(ok)
+            # result["ema_band_ok"] = ok
+            # checks.append(ok)
+
+        # # ── MA 상향 돌파 첫 양봉 (Break224 OR Break448) ───────────────────
+        # if conditions.get("ma_breakout_enabled"):
+            # period1 = int(conditions.get("ma_breakout_period1", 224))
+            # period2 = int(conditions.get("ma_breakout_period2", 448))
+            # ma_type = str(conditions.get("ma_breakout_ma_type", "sma"))
+
+            # break224 = False
+            # break448 = False
+
+            # if len(close_prices) >= 2 and len(open_prices) >= 1:
+                # today_close = float(close_prices[0])
+                # today_open  = float(open_prices[0])
+                # prev_close  = float(close_prices[1])
+
+                # bullish = today_close > today_open
+
+                # if ma_type == "sma":
+                    # ma1_today = self.calculate_sma(close_prices,     period1)
+                    # ma1_prev  = self.calculate_sma(close_prices[1:], period1)
+                    # ma2_today = self.calculate_sma(close_prices,     period2)
+                    # ma2_prev  = self.calculate_sma(close_prices[1:], period2)
+                # else:
+                    # ma1_today = self.calculate_ema(close_prices,     period1)
+                    # ma1_prev  = self.calculate_ema(close_prices[1:], period1)
+                    # ma2_today = self.calculate_ema(close_prices,     period2)
+                    # ma2_prev  = self.calculate_ema(close_prices[1:], period2)
+
+                # # Break224: 양봉 AND 오늘 종가 > MA224 AND 어제 종가 <= MA224(전일)
+                # if ma1_today is not None and ma1_prev is not None:
+                    # break224 = (bullish
+                                # and today_close > ma1_today
+                                # and prev_close <= ma1_prev)
+
+                # # Break448: 양봉 AND 오늘 종가 > MA448 AND 어제 종가 <= MA448(전일)
+                # if ma2_today is not None and ma2_prev is not None:
+                    # break448 = (bullish
+                                # and today_close > ma2_today
+                                # and prev_close <= ma2_prev)
+
+            # ok = break224 or break448
+            # result["ma_breakout_ok"]       = ok
+            # result["ma_breakout_break224"] = break224
+            # result["ma_breakout_break448"] = break448
+            # checks.append(ok)
+        # [EMA밴드·MA돌파 주석] END
 
         # ── 최근 N일 고점 ±% 이내 지지 ────────────────────────────────
         if conditions.get("near_high_support_enabled"):

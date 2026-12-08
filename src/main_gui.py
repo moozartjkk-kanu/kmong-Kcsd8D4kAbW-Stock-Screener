@@ -219,8 +219,10 @@ class MainWindow(QMainWindow):
         # 탐색 결과 캐시 {code: row_dict}
         self._result_cache: dict = {}
 
-        # EMA 하한밴드 활성화 전 다른 조건 그룹 체크 상태 백업
-        self._saved_cond_states: dict = {}
+        # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+        # # EMA 하한밴드 활성화 전 다른 조건 그룹 체크 상태 백업
+        # self._saved_cond_states: dict = {}
+        # [EMA밴드·MA돌파 주석] END
 
         # 로그 버퍼
         self._log_buf = deque(maxlen=3000)
@@ -791,83 +793,128 @@ class MainWindow(QMainWindow):
         self.rebound_grp = rebound_grp
         v.addWidget(rebound_grp)
 
-        # ── EMA 하한밴드 조건 (224 상향 돌파 첫 양봉) ────────────────────────
-        ema_band_grp = QGroupBox("EMA 하한밴드 조건 — 224 상향 돌파 첫 양봉")
-        ema_band_grp.setCheckable(True)
-        ema_band_grp.setChecked(bool(scan.get("ema_band_enabled", False)))
-        ebg = QGridLayout(ema_band_grp)
+        # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+        # # ── EMA 하한밴드 조건 (224 상향 돌파 첫 양봉) ────────────────────────
+        # ema_band_grp = QGroupBox("EMA 하한밴드 조건 — 224 상향 돌파 첫 양봉")
+        # ema_band_grp.setCheckable(True)
+        # ema_band_grp.setChecked(bool(scan.get("ema_band_enabled", False)))
+        # ebg = QGridLayout(ema_band_grp)
 
-        desc = (
-            "하한밴드  =  EMA(C, 기간) + Avgif(C-EMA<0) − σ × Stdevif(C-EMA<0)\n\n"
-            "조건 ① 오늘 양봉 (종가 > 시가)\n"
-            "    ② 오늘 종가 ≥ band(가격1)  →  224 하한밴드 상향 돌파\n"
-            "    ③ 오늘 종가 ≤ band(가격2)  →  두 밴드 사이에 위치\n"
-            "    ④ 최근 N봉 동안 처음 돌파  →  직전 N봉은 모두 band(가격1) 아래"
-        )
-        ebg.addWidget(QLabel(desc), 0, 0, 1, 3)
+        # desc = (
+            # "하한밴드  =  EMA(C, 기간) + Avgif(C-EMA<0) − σ × Stdevif(C-EMA<0)\n\n"
+            # "조건 ① 오늘 양봉 (종가 > 시가)\n"
+            # "    ② 오늘 종가 ≥ band(가격1)  →  224 하한밴드 상향 돌파\n"
+            # "    ③ 오늘 종가 ≤ band(가격2)  →  두 밴드 사이에 위치\n"
+            # "    ④ 최근 N봉 동안 처음 돌파  →  직전 N봉은 모두 band(가격1) 아래"
+        # )
+        # ebg.addWidget(QLabel(desc), 0, 0, 1, 3)
 
-        ebg.addWidget(QLabel("이동평균 방식:"), 1, 0)
-        self.ema_band_ma_type_combo = QComboBox()
-        self.ema_band_ma_type_combo.addItem("지수이동평균 (EMA)", "ema")
-        self.ema_band_ma_type_combo.addItem("단순이동평균 (SMA)", "sma")
-        saved_ma_type = scan.get("ema_band_ma_type", "ema")
-        self.ema_band_ma_type_combo.setCurrentIndex(0 if saved_ma_type == "ema" else 1)
-        ebg.addWidget(self.ema_band_ma_type_combo, 1, 1, 1, 2)
+        # ebg.addWidget(QLabel("이동평균 방식:"), 1, 0)
+        # self.ema_band_ma_type_combo = QComboBox()
+        # self.ema_band_ma_type_combo.addItem("지수이동평균 (EMA)", "ema")
+        # self.ema_band_ma_type_combo.addItem("단순이동평균 (SMA)", "sma")
+        # saved_ma_type = scan.get("ema_band_ma_type", "ema")
+        # self.ema_band_ma_type_combo.setCurrentIndex(0 if saved_ma_type == "ema" else 1)
+        # ebg.addWidget(self.ema_band_ma_type_combo, 1, 1, 1, 2)
 
-        ebg.addWidget(QLabel("EMA 기간1 (가격1):"), 2, 0)
-        self.ema_band_period_spin = QSpinBox()
-        self.ema_band_period_spin.setRange(2, 1000)
-        self.ema_band_period_spin.setValue(int(scan.get("ema_band_period", 224)))
-        self.ema_band_period_spin.setSuffix(" 일")
-        ebg.addWidget(self.ema_band_period_spin, 2, 1)
-        ebg.addWidget(QLabel("하한밴드 돌파 기준선 (기본 224)"),
-                      2, 2, Qt.AlignLeft | Qt.AlignVCenter)
+        # ebg.addWidget(QLabel("EMA 기간1 (가격1):"), 2, 0)
+        # self.ema_band_period_spin = QSpinBox()
+        # self.ema_band_period_spin.setRange(2, 1000)
+        # self.ema_band_period_spin.setValue(int(scan.get("ema_band_period", 224)))
+        # self.ema_band_period_spin.setSuffix(" 일")
+        # ebg.addWidget(self.ema_band_period_spin, 2, 1)
+        # ebg.addWidget(QLabel("하한밴드 돌파 기준선 (기본 224)"),
+                      # 2, 2, Qt.AlignLeft | Qt.AlignVCenter)
 
-        ebg.addWidget(QLabel("EMA 기간2 (가격2):"), 3, 0)
-        self.ema_band_period2_spin = QSpinBox()
-        self.ema_band_period2_spin.setRange(2, 1000)
-        self.ema_band_period2_spin.setValue(int(scan.get("ema_band_period2", 448)))
-        self.ema_band_period2_spin.setSuffix(" 일")
-        ebg.addWidget(self.ema_band_period2_spin, 3, 1)
-        ebg.addWidget(QLabel("두 번째 하한밴드 상한선 (기본 448)"),
-                      3, 2, Qt.AlignLeft | Qt.AlignVCenter)
+        # ebg.addWidget(QLabel("EMA 기간2 (가격2):"), 3, 0)
+        # self.ema_band_period2_spin = QSpinBox()
+        # self.ema_band_period2_spin.setRange(2, 1000)
+        # self.ema_band_period2_spin.setValue(int(scan.get("ema_band_period2", 448)))
+        # self.ema_band_period2_spin.setSuffix(" 일")
+        # ebg.addWidget(self.ema_band_period2_spin, 3, 1)
+        # ebg.addWidget(QLabel("두 번째 하한밴드 상한선 (기본 448)"),
+                      # 3, 2, Qt.AlignLeft | Qt.AlignVCenter)
 
-        ebg.addWidget(QLabel("계산 기간 (Avgif/Stdevif):"), 4, 0)
-        self.ema_band_lookback_spin = QSpinBox()
-        self.ema_band_lookback_spin.setRange(10, 500)
-        self.ema_band_lookback_spin.setValue(int(scan.get("ema_band_lookback", 60)))
-        self.ema_band_lookback_spin.setSuffix(" 일")
-        ebg.addWidget(self.ema_band_lookback_spin, 4, 1)
+        # ebg.addWidget(QLabel("계산 기간 (Avgif/Stdevif):"), 4, 0)
+        # self.ema_band_lookback_spin = QSpinBox()
+        # self.ema_band_lookback_spin.setRange(10, 500)
+        # self.ema_band_lookback_spin.setValue(int(scan.get("ema_band_lookback", 60)))
+        # self.ema_band_lookback_spin.setSuffix(" 일")
+        # ebg.addWidget(self.ema_band_lookback_spin, 4, 1)
 
-        ebg.addWidget(QLabel("표준편차 배수 (σ):"), 5, 0)
-        self.ema_band_sigma_spin = QDoubleSpinBox()
-        self.ema_band_sigma_spin.setRange(0.5, 5.0)
-        self.ema_band_sigma_spin.setDecimals(1)
-        self.ema_band_sigma_spin.setSingleStep(0.5)
-        self.ema_band_sigma_spin.setValue(float(scan.get("ema_band_sigma", 2.0)))
-        ebg.addWidget(self.ema_band_sigma_spin, 5, 1)
+        # ebg.addWidget(QLabel("표준편차 배수 (σ):"), 5, 0)
+        # self.ema_band_sigma_spin = QDoubleSpinBox()
+        # self.ema_band_sigma_spin.setRange(0.5, 5.0)
+        # self.ema_band_sigma_spin.setDecimals(1)
+        # self.ema_band_sigma_spin.setSingleStep(0.5)
+        # self.ema_band_sigma_spin.setValue(float(scan.get("ema_band_sigma", 2.0)))
+        # ebg.addWidget(self.ema_band_sigma_spin, 5, 1)
 
-        ebg.addWidget(QLabel("처음 돌파 확인 기간 (N봉):"), 6, 0)
-        self.ema_band_first_bars_spin = QSpinBox()
-        self.ema_band_first_bars_spin.setRange(1, 60)
-        self.ema_band_first_bars_spin.setValue(int(scan.get("ema_band_first_breakout_bars", 10)))
-        self.ema_band_first_bars_spin.setSuffix(" 봉")
-        ebg.addWidget(self.ema_band_first_bars_spin, 6, 1)
-        ebg.addWidget(QLabel("직전 N봉이 모두 band(가격1) 아래일 때만 만족"),
-                      6, 2, Qt.AlignTop | Qt.AlignLeft)
+        # ebg.addWidget(QLabel("처음 돌파 확인 기간 (N봉):"), 6, 0)
+        # self.ema_band_first_bars_spin = QSpinBox()
+        # self.ema_band_first_bars_spin.setRange(1, 60)
+        # self.ema_band_first_bars_spin.setValue(int(scan.get("ema_band_first_breakout_bars", 10)))
+        # self.ema_band_first_bars_spin.setSuffix(" 봉")
+        # ebg.addWidget(self.ema_band_first_bars_spin, 6, 1)
+        # ebg.addWidget(QLabel("직전 N봉이 모두 band(가격1) 아래일 때만 만족"),
+                      # 6, 2, Qt.AlignTop | Qt.AlignLeft)
 
-        self.ema_band_grp = ema_band_grp
-        v.addWidget(ema_band_grp)
+        # self.ema_band_grp = ema_band_grp
+        # v.addWidget(ema_band_grp)
 
-        # EMA 하한밴드 활성화 ↔ 다른 조건 비활성화 연동
-        ema_band_grp.toggled.connect(self._on_ema_band_toggled)
-        # 저장된 값이 True면 초기 빌드 시 즉시 적용
-        if ema_band_grp.isChecked():
-            # toggled 시그널은 아직 연결됐으나 다른 위젯이 모두 생성된 뒤여야
-            # 하므로 저장 버튼 이후 최종 stretch 후에 직접 호출
-            self._ema_band_initial_apply = True
-        else:
-            self._ema_band_initial_apply = False
+        # # ── MA 상향 돌파 첫 양봉 (Break224 OR Break448) ──────────────────────
+        # mb_grp = QGroupBox("MA 상향 돌파 첫 양봉 — 224선 / 448선 돌파 탐색")
+        # mb_grp.setCheckable(True)
+        # mb_grp.setChecked(bool(scan.get("ma_breakout_enabled", False)))
+        # mbg = QGridLayout(mb_grp)
+
+        # desc_mb = (
+            # "A224 = MA(C, 기간1),   A448 = MA(C, 기간2)\n\n"
+            # "Break224 :  오늘 양봉  AND  종가 > A224  AND  전일 종가 ≤ A224\n"
+            # "Break448 :  오늘 양봉  AND  종가 > A448  AND  전일 종가 ≤ A448\n\n"
+            # "조건:  Break224  OR  Break448  →  전체 종목 스캔"
+        # )
+        # mbg.addWidget(QLabel(desc_mb), 0, 0, 1, 3)
+
+        # mbg.addWidget(QLabel("이동평균 방식:"), 1, 0)
+        # self.mb_ma_type_combo = QComboBox()
+        # self.mb_ma_type_combo.addItem("단순이동평균 (SMA)", "sma")
+        # self.mb_ma_type_combo.addItem("지수이동평균 (EMA)", "ema")
+        # saved_mb_ma = scan.get("ma_breakout_ma_type", "sma")
+        # self.mb_ma_type_combo.setCurrentIndex(0 if saved_mb_ma == "sma" else 1)
+        # mbg.addWidget(self.mb_ma_type_combo, 1, 1, 1, 2)
+
+        # mbg.addWidget(QLabel("MA 기간1:"), 2, 0)
+        # self.mb_period1_spin = QSpinBox()
+        # self.mb_period1_spin.setRange(2, 1000)
+        # self.mb_period1_spin.setValue(int(scan.get("ma_breakout_period1", 224)))
+        # self.mb_period1_spin.setSuffix(" 일")
+        # mbg.addWidget(self.mb_period1_spin, 2, 1)
+        # mbg.addWidget(QLabel("Break224 기준선 (기본 224일)"),
+                      # 2, 2, Qt.AlignLeft | Qt.AlignVCenter)
+
+        # mbg.addWidget(QLabel("MA 기간2:"), 3, 0)
+        # self.mb_period2_spin = QSpinBox()
+        # self.mb_period2_spin.setRange(2, 1000)
+        # self.mb_period2_spin.setValue(int(scan.get("ma_breakout_period2", 448)))
+        # self.mb_period2_spin.setSuffix(" 일")
+        # mbg.addWidget(self.mb_period2_spin, 3, 1)
+        # mbg.addWidget(QLabel("Break448 기준선 (기본 448일)"),
+                      # 3, 2, Qt.AlignLeft | Qt.AlignVCenter)
+
+        # self.mb_grp = mb_grp
+        # v.addWidget(mb_grp)
+
+        # # EMA 하한밴드 활성화 ↔ 다른 조건 비활성화 연동
+        # ema_band_grp.toggled.connect(self._on_ema_band_toggled)
+        # # 저장된 값이 True면 초기 빌드 시 즉시 적용
+        # if ema_band_grp.isChecked():
+            # # toggled 시그널은 아직 연결됐으나 다른 위젯이 모두 생성된 뒤여야
+            # # 하므로 저장 버튼 이후 최종 stretch 후에 직접 호출
+            # self._ema_band_initial_apply = True
+        # else:
+            # self._ema_band_initial_apply = False
+        # [EMA밴드·MA돌파 주석] END
 
         # ── 저장 버튼 ──────────────────────────────────────────────────────
         save_row = QHBoxLayout()
@@ -881,9 +928,11 @@ class MainWindow(QMainWindow):
 
         v.addStretch()
 
-        # EMA 하한밴드가 초기 저장값으로 활성화돼 있으면 다른 조건 비활성화
-        if getattr(self, "_ema_band_initial_apply", False):
-            self._on_ema_band_toggled(True)
+        # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+        # # EMA 하한밴드가 초기 저장값으로 활성화돼 있으면 다른 조건 비활성화
+        # if getattr(self, "_ema_band_initial_apply", False):
+            # self._on_ema_band_toggled(True)
+        # [EMA밴드·MA돌파 주석] END
 
         return scroll
 
@@ -918,38 +967,40 @@ class MainWindow(QMainWindow):
         self.tv_ratio_spin.setEnabled(checked)
         self.tv_avg_days_spin.setEnabled(checked)
 
-    def _get_other_cond_groups(self) -> list:
-        """EMA 하한밴드 이외의 모든 조건 그룹 박스 목록을 반환."""
-        return [
-            self.rsi_grp, self.ma_grp, self.vol_grp, self.bo_grp,
-            self.supply_grp, self.tv_grp, self.trend_grp, self.pullback_grp,
-            self.floor_grp, self.strength_grp, self.rebound_grp, self.ref_grp,
-            self.close_prev_grp, self.nhs_grp,
-        ]
+    # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+    # def _get_other_cond_groups(self) -> list:
+        # """EMA 하한밴드 이외의 모든 조건 그룹 박스 목록을 반환."""
+        # return [
+            # self.rsi_grp, self.ma_grp, self.vol_grp, self.bo_grp,
+            # self.supply_grp, self.tv_grp, self.trend_grp, self.pullback_grp,
+            # self.floor_grp, self.strength_grp, self.rebound_grp, self.ref_grp,
+            # self.close_prev_grp, self.nhs_grp, self.mb_grp,
+        # ]
 
-    def _on_ema_band_toggled(self, checked: bool):
-        """EMA 하한밴드 조건 체크/해제 시 다른 조건 그룹 일괄 비활성화/복원."""
-        groups = self._get_other_cond_groups()
-        if checked:
-            # ── 현재 체크 상태 저장 후 전체 해제·잠금 ─────────────────────
-            self._saved_cond_states = {id(g): g.isChecked() for g in groups}
-            for g in groups:
-                g.setChecked(False)
-                g.setEnabled(False)
-            # 조건 결합 방식도 비활성화 (EMA 단독이므로 무의미)
-            self.mode_and.setEnabled(False)
-            self.mode_or.setEnabled(False)
-            # 거래량 상위 설정도 EMA 모드에서는 사용 안 함
-            self.top_n_spin.setEnabled(False)
-        else:
-            # ── 이전 체크 상태 복원 ───────────────────────────────────────
-            for g in groups:
-                g.setEnabled(True)
-                prev = self._saved_cond_states.get(id(g), False)
-                g.setChecked(prev)
-            self.mode_and.setEnabled(True)
-            self.mode_or.setEnabled(True)
-            self.top_n_spin.setEnabled(True)
+    # def _on_ema_band_toggled(self, checked: bool):
+        # """EMA 하한밴드 조건 체크/해제 시 다른 조건 그룹 일괄 비활성화/복원."""
+        # groups = self._get_other_cond_groups()
+        # if checked:
+            # # ── 현재 체크 상태 저장 후 전체 해제·잠금 ─────────────────────
+            # self._saved_cond_states = {id(g): g.isChecked() for g in groups}
+            # for g in groups:
+                # g.setChecked(False)
+                # g.setEnabled(False)
+            # # 조건 결합 방식도 비활성화 (EMA 단독이므로 무의미)
+            # self.mode_and.setEnabled(False)
+            # self.mode_or.setEnabled(False)
+            # # 거래량 상위 설정도 EMA 모드에서는 사용 안 함
+            # self.top_n_spin.setEnabled(False)
+        # else:
+            # # ── 이전 체크 상태 복원 ───────────────────────────────────────
+            # for g in groups:
+                # g.setEnabled(True)
+                # prev = self._saved_cond_states.get(id(g), False)
+                # g.setChecked(prev)
+            # self.mode_and.setEnabled(True)
+            # self.mode_or.setEnabled(True)
+            # self.top_n_spin.setEnabled(True)
+    # [EMA밴드·MA돌파 주석] END
 
     def _save_settings(self):
         """설정 저장"""
@@ -1023,14 +1074,21 @@ class MainWindow(QMainWindow):
             "near_high_support_enabled":     self.nhs_grp.isChecked(),
             "near_high_support_days":        self.nhs_days_spin.value(),
             "near_high_support_pct":         self.nhs_pct_spin.value(),
-            # MA 하한밴드 조건 (224 상향 돌파 첫 양봉)
-            "ema_band_enabled":              self.ema_band_grp.isChecked(),
-            "ema_band_ma_type":              self.ema_band_ma_type_combo.currentData(),
-            "ema_band_period":               self.ema_band_period_spin.value(),
-            "ema_band_period2":              self.ema_band_period2_spin.value(),
-            "ema_band_lookback":             self.ema_band_lookback_spin.value(),
-            "ema_band_sigma":                self.ema_band_sigma_spin.value(),
-            "ema_band_first_breakout_bars":  self.ema_band_first_bars_spin.value(),
+            # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+            # # MA 상향 돌파 첫 양봉 (Break224 OR Break448)
+            # "ma_breakout_enabled":           self.mb_grp.isChecked(),
+            # "ma_breakout_period1":           self.mb_period1_spin.value(),
+            # "ma_breakout_period2":           self.mb_period2_spin.value(),
+            # "ma_breakout_ma_type":           self.mb_ma_type_combo.currentData(),
+            # # MA 하한밴드 조건 (224 상향 돌파 첫 양봉)
+            # "ema_band_enabled":              self.ema_band_grp.isChecked(),
+            # "ema_band_ma_type":              self.ema_band_ma_type_combo.currentData(),
+            # "ema_band_period":               self.ema_band_period_spin.value(),
+            # "ema_band_period2":              self.ema_band_period2_spin.value(),
+            # "ema_band_lookback":             self.ema_band_lookback_spin.value(),
+            # "ema_band_sigma":                self.ema_band_sigma_spin.value(),
+            # "ema_band_first_breakout_bars":  self.ema_band_first_bars_spin.value(),
+            # [EMA밴드·MA돌파 주석] END
         }
         if self.config.save_scan(scan):
             self.log("[설정] 저장 완료")
@@ -1151,13 +1209,16 @@ class MainWindow(QMainWindow):
 
     def _on_scan_result(self, results: list):
         """Scanner.result_cb — 조건 만족 종목 목록 수신 → 테이블 갱신."""
+        prev_codes = set(self._result_cache)
         self._result_cache = {r["code"]: r for r in results}
         self._refresh_table()
 
         now = datetime.now().strftime("%H:%M:%S")
         self.last_scan_lbl.setText(f"마지막 갱신: {now}")
         self.result_count_lbl.setText(f"탐색 결과: {len(results)}종목")
-        self.log(f"[결과] {len(results)}종목 탐색됨 ({now})")
+        # 실시간 갱신마다 로그가 쌓이지 않도록 종목 구성이 바뀔 때만 기록
+        if set(self._result_cache) != prev_codes:
+            self.log(f"[결과] {len(results)}종목 탐색됨 ({now})")
 
     def _refresh_table(self):
         """_result_cache → result_table 전체 재렌더"""
@@ -1269,7 +1330,14 @@ class MainWindow(QMainWindow):
             if row.get("ref_candle_ok"):        conds.append("기준봉눌림")
             if row.get("close_above_prev_ok"):  conds.append("전일종가↑")
             if row.get("near_high_support_ok"): conds.append("고점지지")
-            if row.get("ema_band_ok"):          conds.append("EMA하한밴드")
+            # [EMA밴드·MA돌파 주석] START ─ 사용 안 함 (주석 처리)
+            # if row.get("ema_band_ok"):          conds.append("EMA하한밴드")
+            # if row.get("ma_breakout_ok"):
+                # sub = []
+                # if row.get("ma_breakout_break224"): sub.append("224")
+                # if row.get("ma_breakout_break448"): sub.append("448")
+                # conds.append("MA돌파(" + "/".join(sub) + ")" if sub else "MA돌파")
+            # [EMA밴드·MA돌파 주석] END
             self._set(r_idx, 8, " / ".join(conds) if conds else "-")
 
         self.result_table.setSortingEnabled(True)

@@ -62,11 +62,15 @@
     "near_high_support_enabled": false,
     "near_high_support_days": 10,
     "near_high_support_pct": 2.0,
+    "ma_breakout_enabled": false,
+    "ma_breakout_period1": 224,
+    "ma_breakout_period2": 448,
+    "ma_breakout_ma_type": "sma",
     "ema_band_enabled": true,
     "ema_band_ma_type": "ema",
     "ema_band_period": 224,
     "ema_band_period2": 448,
-    "ema_band_lookback": 40,
+    "ema_band_lookback": 30,
     "ema_band_sigma": 2.0,
     "ema_band_first_breakout_bars": 3
   }
